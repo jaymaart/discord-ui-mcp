@@ -74,6 +74,31 @@ function selectIssues(c: Component, p: string, err: (path: string, message: stri
 
 const len = (s: unknown) => (typeof s === "string" ? [...s].length : 0);
 
+/**
+ * Warns about snowflakes (emoji, user, role, channel, SKU and attachment IDs)
+ * given as JSON numbers. Discord IDs are larger than 2^53, so a number has
+ * already been rounded by JSON.parse before the payload reaches us: emoji
+ * 1571634408115675288 arrives as 1571634408115675400 and its image fails to
+ * load. Python libraries (discord.py, disnake) serialise IDs as numbers, so
+ * payloads copied from them hit this. Only keys named `id` or ending in `_id`
+ * are checked; the small integer component `id` is a safe integer and passes.
+ */
+function unsafeIdIssues(value: unknown, path: string, warn: (path: string, message: string) => void): void {
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => unsafeIdIssues(v, `${path}[${i}]`, warn));
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    const p = path ? `${path}.${key}` : key;
+    if ((key === "id" || key.endsWith("_id")) && typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)) {
+      warn(p, `${key} is a number (${v}) larger than JavaScript can hold exactly, so it has already been rounded and will not match the real ID. Send Discord IDs as strings, e.g. "${key}": "1234567890123456789".`);
+    } else if (v && typeof v === "object") {
+      unsafeIdIssues(v, p, warn);
+    }
+  }
+}
+
 export function validateMessage(msg: MessagePayload): ValidationResult {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
@@ -252,6 +277,8 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
   comps.forEach(walk);
   for (const [id, n] of ids) if (n > 1) err("components", `custom_id "${id}" is used ${n} times; custom_ids must be unique within a message.`);
 
+  unsafeIdIssues(msg, "", warn);
+
   return { valid: errors.length === 0, errors, warnings };
 }
 
@@ -397,6 +424,8 @@ export function validateModal(modal: ModalPayload): ValidationResult {
   };
   comps.forEach(walk);
   for (const [id, n] of ids) if (n > 1) err("components", `custom_id "${id}" is used ${n} times; custom_ids must be unique within a modal.`);
+
+  unsafeIdIssues(modal, "", warn);
 
   return { valid: errors.length === 0, errors, warnings };
 }
