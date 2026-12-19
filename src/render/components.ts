@@ -204,7 +204,8 @@ function renderThumbnail(c: Component, ctx: RenderContext): string {
   const w = c.media?.width;
   const h = c.media?.height;
   const square = !w || !h || w === h;
-  return `<div class="v2-thumbnail${square ? " square" : ""}"><img src="${esc(url)}" alt="${esc(c.description ?? "")}"></div>`;
+  const spoiler = c.spoiler && !ctx.revealSpoilers;
+  return `<div class="v2-thumbnail${square ? " square" : ""}${spoiler ? " spoiler" : ""}"><img src="${esc(url)}" alt="${esc(c.description ?? "")}"></div>`;
 }
 
 export function renderComponentsV2(components: Component[], ctx: RenderContext): string {

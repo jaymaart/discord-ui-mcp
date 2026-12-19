@@ -231,6 +231,7 @@ img.emoji{display:inline;width:1.375em;height:1.375em;vertical-align:bottom;obje
 .v2-thumbnail{display:flex;max-width:85px;max-height:85px;border-radius:8px;overflow:hidden}
 .v2-thumbnail img{max-width:85px;max-height:85px;width:auto;height:auto;object-fit:cover}
 .v2-thumbnail.square img{width:85px;height:85px}
+.v2-thumbnail.spoiler img{filter:blur(44px)}
 .v2-separator.large{margin:8px 0}
 .v2-separator.divider{border-bottom:1px solid var(--divider)}
 .file-card{display:flex;box-sizing:border-box;width:432px;max-width:100%;padding:16px;border:1px solid var(--embed-border);border-radius:8px;background:var(--embed-bg);align-items:center;box-shadow:0 1px 4px 0 #00000024}
