@@ -72,6 +72,9 @@ function selectIssues(c: Component, p: string, err: (path: string, message: stri
   }
 }
 
+/** Unfurled media (thumbnails, gallery items) take http(s) URLs or attachment://<filename>. */
+const mediaUrlOk = (url: string) => /^https?:\/\/\S+$/i.test(url) || url.startsWith("attachment://");
+
 const len = (s: unknown) => (typeof s === "string" ? [...s].length : 0);
 
 export function validateMessage(msg: MessagePayload): ValidationResult {
@@ -197,6 +200,7 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
           if (c.accessory.type === ComponentType.Button) checkButton(c.accessory, `${p}.accessory`);
           else if (c.accessory.type === ComponentType.Thumbnail) {
             if (!c.accessory.media?.url) err(`${p}.accessory.media.url`, "Thumbnails need media.url.");
+            else if (!mediaUrlOk(c.accessory.media.url)) err(`${p}.accessory.media.url`, "media.url must be an http(s) URL or attachment://<filename>.");
             if (len(c.accessory.description) > 1024) err(`${p}.accessory.description`, "description is longer than 1024 characters.");
           } else err(`${p}.accessory`, "Section accessories must be a button or a thumbnail.");
         }
@@ -207,6 +211,7 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
         if (items.length < 1 || items.length > 10) err(`${p}.items`, `Media galleries need 1-10 items (got ${items.length}).`);
         items.forEach((it, i) => {
           if (!it.media?.url) err(`${p}.items[${i}].media.url`, "Gallery items need media.url.");
+          else if (!mediaUrlOk(it.media.url)) err(`${p}.items[${i}].media.url`, "media.url must be an http(s) URL or attachment://<filename>.");
           if (len(it.description) > 1024) err(`${p}.items[${i}].description`, "description is longer than 1024 characters.");
         });
         break;
