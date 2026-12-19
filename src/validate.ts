@@ -242,15 +242,18 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
     });
   }
 
-  // custom_id uniqueness
+  // custom_id and component id uniqueness (id 0 means "let Discord number it")
   const ids = new Map<string, number>();
+  const numericIds = new Map<number, number>();
   const walk = (c: Component) => {
     if (c.custom_id) ids.set(c.custom_id, (ids.get(c.custom_id) ?? 0) + 1);
+    if (typeof c.id === "number" && c.id !== 0) numericIds.set(c.id, (numericIds.get(c.id) ?? 0) + 1);
     c.components?.forEach(walk);
     if (c.accessory) walk(c.accessory);
   };
   comps.forEach(walk);
   for (const [id, n] of ids) if (n > 1) err("components", `custom_id "${id}" is used ${n} times; custom_ids must be unique within a message.`);
+  for (const [id, n] of numericIds) if (n > 1) err("components", `Component id ${id} is used ${n} times; component ids must be unique within a message.`);
 
   return { valid: errors.length === 0, errors, warnings };
 }
