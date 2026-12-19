@@ -70,7 +70,25 @@ function selectIssues(c: Component, p: string, err: (path: string, message: stri
   } else if (c.options) {
     err(`${p}.options`, "Only string selects (type 3) have options.");
   }
+  if (c.default_values?.length) {
+    const allowed = DEFAULT_VALUE_TYPES[c.type];
+    if (!allowed) err(`${p}.default_values`, "Only user, role, mentionable and channel selects (types 5-8) have default_values.");
+    else {
+      if (c.default_values.length > max) err(`${p}.default_values`, `${c.default_values.length} default values; max_values is ${max}.`);
+      c.default_values.forEach((d, i) => {
+        if (!allowed.includes(d.type)) err(`${p}.default_values[${i}].type`, `A type ${c.type} select can only default to ${allowed.join(" or ")}, not ${d.type}.`);
+      });
+    }
+  }
 }
+
+/** Which default_values types each auto-populated select accepts. */
+const DEFAULT_VALUE_TYPES: Record<number, string[]> = {
+  [ComponentType.UserSelect]: ["user"],
+  [ComponentType.RoleSelect]: ["role"],
+  [ComponentType.MentionableSelect]: ["user", "role"],
+  [ComponentType.ChannelSelect]: ["channel"],
+};
 
 const len = (s: unknown) => (typeof s === "string" ? [...s].length : 0);
 
