@@ -3,7 +3,7 @@
  * Discord would reject before sending it. Errors are things Discord rejects;
  * warnings are things that are allowed but probably not intended.
  */
-import { ComponentType, ButtonStyle, MessageFlags, type Component, type MessagePayload, type ModalPayload, type Embed } from "./types.js";
+import { ComponentType, ButtonStyle, MessageFlags, type PartialEmoji, type Component, type MessagePayload, type ModalPayload, type Embed } from "./types.js";
 
 export interface Issue {
   path: string;
@@ -70,6 +70,13 @@ function selectIssues(c: Component, p: string, err: (path: string, message: stri
   } else if (c.options) {
     err(`${p}.options`, "Only string selects (type 3) have options.");
   }
+}
+
+/** A partial emoji whose name is a word but has no id: Discord reads the name as a
+ * unicode emoji and rejects it. Custom emoji need their id. */
+function emojiIssues(e: PartialEmoji | undefined, p: string, warn: (path: string, message: string) => void): void {
+  if (e && !e.id && e.name && /^[A-Za-z0-9_~-]+$/.test(e.name))
+    warn(p, `emoji "${e.name}" has no id. Custom emoji need their id ({"name": "${e.name}", "id": "..."}); a name alone must be a unicode emoji.`);
 }
 
 const len = (s: unknown) => (typeof s === "string" ? [...s].length : 0);
@@ -146,9 +153,13 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
     }
     if (c.style !== ButtonStyle.Premium && !c.label && !c.emoji) err(p, "Buttons need a label or an emoji.");
     if (len(c.custom_id) > 100) err(`${p}.custom_id`, "custom_id is longer than 100 characters.");
+    emojiIssues(c.emoji, `${p}.emoji`, warn);
   };
 
-  const checkSelect = (c: Component, p: string) => selectIssues(c, p, err);
+  const checkSelect = (c: Component, p: string) => {
+    selectIssues(c, p, err);
+    (c.options ?? []).forEach((o, i) => emojiIssues(o.emoji, `${p}.options[${i}].emoji`, warn));
+  };
 
   const checkActionRow = (row: Component, p: string) => {
     const kids = row.components ?? [];
