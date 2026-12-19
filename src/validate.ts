@@ -3,7 +3,7 @@
  * Discord would reject before sending it. Errors are things Discord rejects;
  * warnings are things that are allowed but probably not intended.
  */
-import { ComponentType, ButtonStyle, MessageFlags, type Component, type MessagePayload, type ModalPayload, type Embed } from "./types.js";
+import { ComponentType, ButtonStyle, MessageFlags, type PartialEmoji, type Component, type MessagePayload, type ModalPayload, type Embed } from "./types.js";
 
 export interface Issue {
   path: string;
@@ -70,7 +70,35 @@ function selectIssues(c: Component, p: string, err: (path: string, message: stri
   } else if (c.options) {
     err(`${p}.options`, "Only string selects (type 3) have options.");
   }
+  if (c.default_values?.length) {
+    const allowed = DEFAULT_VALUE_TYPES[c.type];
+    if (!allowed) err(`${p}.default_values`, "Only user, role, mentionable and channel selects (types 5-8) have default_values.");
+    else {
+      if (c.default_values.length > max) err(`${p}.default_values`, `${c.default_values.length} default values; max_values is ${max}.`);
+      c.default_values.forEach((d, i) => {
+        if (!allowed.includes(d.type)) err(`${p}.default_values[${i}].type`, `A type ${c.type} select can only default to ${allowed.join(" or ")}, not ${d.type}.`);
+      });
+    }
+  }
 }
+
+/** Which default_values types each auto-populated select accepts. */
+const DEFAULT_VALUE_TYPES: Record<number, string[]> = {
+  [ComponentType.UserSelect]: ["user"],
+  [ComponentType.RoleSelect]: ["role"],
+  [ComponentType.MentionableSelect]: ["user", "role"],
+  [ComponentType.ChannelSelect]: ["channel"],
+};
+
+/** A partial emoji whose name is a word but has no id: Discord reads the name as a
+ * unicode emoji and rejects it. Custom emoji need their id. */
+function emojiIssues(e: PartialEmoji | undefined, p: string, warn: (path: string, message: string) => void): void {
+  if (e && !e.id && e.name && /^[A-Za-z0-9_~-]+$/.test(e.name))
+    warn(p, `emoji "${e.name}" has no id. Custom emoji need their id ({"name": "${e.name}", "id": "..."}); a name alone must be a unicode emoji.`);
+}
+
+/** Unfurled media (thumbnails, gallery items) take http(s) URLs or attachment://<filename>. */
+const mediaUrlOk = (url: string) => /^https?:\/\/\S+$/i.test(url) || url.startsWith("attachment://");
 
 const len = (s: unknown) => (typeof s === "string" ? [...s].length : 0);
 
@@ -171,9 +199,13 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
     }
     if (c.style !== ButtonStyle.Premium && !c.label && !c.emoji) err(p, "Buttons need a label or an emoji.");
     if (len(c.custom_id) > 100) err(`${p}.custom_id`, "custom_id is longer than 100 characters.");
+    emojiIssues(c.emoji, `${p}.emoji`, warn);
   };
 
-  const checkSelect = (c: Component, p: string) => selectIssues(c, p, err);
+  const checkSelect = (c: Component, p: string) => {
+    selectIssues(c, p, err);
+    (c.options ?? []).forEach((o, i) => emojiIssues(o.emoji, `${p}.options[${i}].emoji`, warn));
+  };
 
   const checkActionRow = (row: Component, p: string) => {
     const kids = row.components ?? [];
@@ -222,6 +254,7 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
           if (c.accessory.type === ComponentType.Button) checkButton(c.accessory, `${p}.accessory`);
           else if (c.accessory.type === ComponentType.Thumbnail) {
             if (!c.accessory.media?.url) err(`${p}.accessory.media.url`, "Thumbnails need media.url.");
+            else if (!mediaUrlOk(c.accessory.media.url)) err(`${p}.accessory.media.url`, "media.url must be an http(s) URL or attachment://<filename>.");
             if (len(c.accessory.description) > 1024) err(`${p}.accessory.description`, "description is longer than 1024 characters.");
           } else err(`${p}.accessory`, "Section accessories must be a button or a thumbnail.");
         }
@@ -232,6 +265,7 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
         if (items.length < 1 || items.length > 10) err(`${p}.items`, `Media galleries need 1-10 items (got ${items.length}).`);
         items.forEach((it, i) => {
           if (!it.media?.url) err(`${p}.items[${i}].media.url`, "Gallery items need media.url.");
+          else if (!mediaUrlOk(it.media.url)) err(`${p}.items[${i}].media.url`, "media.url must be an http(s) URL or attachment://<filename>.");
           if (len(it.description) > 1024) err(`${p}.items[${i}].description`, "description is longer than 1024 characters.");
         });
         break;
@@ -267,15 +301,18 @@ export function validateMessage(msg: MessagePayload): ValidationResult {
     });
   }
 
-  // custom_id uniqueness
+  // custom_id and component id uniqueness (id 0 means "let Discord number it")
   const ids = new Map<string, number>();
+  const numericIds = new Map<number, number>();
   const walk = (c: Component) => {
     if (c.custom_id) ids.set(c.custom_id, (ids.get(c.custom_id) ?? 0) + 1);
+    if (typeof c.id === "number" && c.id !== 0) numericIds.set(c.id, (numericIds.get(c.id) ?? 0) + 1);
     c.components?.forEach(walk);
     if (c.accessory) walk(c.accessory);
   };
   comps.forEach(walk);
   for (const [id, n] of ids) if (n > 1) err("components", `custom_id "${id}" is used ${n} times; custom_ids must be unique within a message.`);
+  for (const [id, n] of numericIds) if (n > 1) err("components", `Component id ${id} is used ${n} times; component ids must be unique within a message.`);
 
   unsafeIdIssues(msg, "", warn);
 
